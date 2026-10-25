@@ -126,24 +126,75 @@ void main() {
   });
 
   const device = String.fromEnvironment('ANDROID_DEVICE');
+  final skip = device.isEmpty
+      ? 'Set --dart-define=ANDROID_DEVICE to an Android 13+ device id to run'
+      : false;
+
+  Future<void> adb(List<String> arguments) async {
+    final run = await Process.run('adb', ['-s', device, ...arguments]);
+    expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
+  }
+
+  for (final optedIn in [true, false]) {
+    test('on a device, the capture APIs answer as an app '
+        '${optedIn ? 'that opts in' : 'without the opt-in'}', () async {
+      final drive = await Process.run('flutter', [
+        'drive',
+        '--driver=test_driver/integration_test.dart',
+        '--target=integration_test/media_projection_test.dart',
+        '--device-id=$device',
+        '--android-project-arg=ux.enable_media_projection=$optedIn',
+        '--dart-define=ux.enable_media_projection=$optedIn',
+      ], workingDirectory: 'example');
+      expect(drive.exitCode, 0, reason: '${drive.stdout}${drive.stderr}');
+    }, skip: skip);
+  }
+
   for (final optedIn in [true, false]) {
     test(
-      'on a device, the capture APIs answer as an app '
-      '${optedIn ? 'that opts in' : 'without the opt-in'}',
+      'on a device, the gallery answers as an app that opts in to '
+      '${optedIn ? 'photos alone, holding READ_MEDIA_IMAGES' : 'no media kind'}',
       () async {
+        const target = 'integration_test/gallery_test.dart';
+        final build = await Process.run('flutter', [
+          'build',
+          'apk',
+          '--debug',
+          '--target=$target',
+          '--android-project-arg=ux.enable_gallery_photos=$optedIn',
+          '--dart-define=ux.enable_gallery_photos=$optedIn',
+        ], workingDirectory: 'example');
+        expect(build.exitCode, 0, reason: '${build.stdout}${build.stderr}');
+        const apk = 'build/app/outputs/flutter-apk/app-debug.apk';
+        await adb(['install', '-r', '-t', 'example/$apk']);
+        if (optedIn) {
+          await adb([
+            'shell',
+            'pm',
+            'grant',
+            'io.swipelab.ux_example',
+            'android.permission.READ_MEDIA_IMAGES',
+          ]);
+        }
+        addTearDown(
+          () => adb([
+            'shell',
+            'rm',
+            '-rf',
+            '/sdcard/Pictures/ux_example',
+            '/sdcard/Movies/ux_example',
+          ]),
+        );
         final drive = await Process.run('flutter', [
           'drive',
           '--driver=test_driver/integration_test.dart',
-          '--target=integration_test/media_projection_test.dart',
+          '--target=$target',
           '--device-id=$device',
-          '--android-project-arg=ux.enable_media_projection=$optedIn',
-          '--dart-define=ux.enable_media_projection=$optedIn',
+          '--use-application-binary=$apk',
         ], workingDirectory: 'example');
         expect(drive.exitCode, 0, reason: '${drive.stdout}${drive.stderr}');
       },
-      skip: device.isEmpty
-          ? 'Set --dart-define=ANDROID_DEVICE to an Android 10+ device id to run'
-          : false,
+      skip: skip,
     );
   }
 }
