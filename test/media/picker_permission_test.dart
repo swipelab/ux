@@ -45,6 +45,7 @@ void main() {
     ('camera_denied', XGalleryPermission.granted, false),
     ('photos_denied', XGalleryPermission.denied, true),
     ('both_denied', XGalleryPermission.denied, false),
+    ('photos_unavailable', XGalleryPermission.unavailable, true),
     ('photos_limited', XGalleryPermission.limited, true),
     ('all_granted', XGalleryPermission.granted, true),
   ]) {
@@ -110,20 +111,25 @@ void main() {
           expect(find.byType(PickerCameraBanner), findsNothing);
           expect(find.byType(SliverGrid), findsNothing);
           expect(find.text(host.photoAccessTitle), findsOneWidget);
-          expect(find.text(host.openSettings), findsOneWidget);
           expect(find.text('Recents'), findsNothing);
-          final title = tester.getRect(find.text(host.photoAccessTitle));
-          final button = find
-              .ancestor(
-                of: find.text(host.openSettings),
-                matching: find.byType(Container),
-              )
-              .first;
-          expect(tester.getRect(button).top - title.bottom, 32);
-          expect(
-            tester.widget<Container>(button).padding,
-            const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
-          );
+          if (photos == XGalleryPermission.unavailable) {
+            expect(find.text(host.openSettings), findsNothing);
+            expect(find.text(host.allowPhotoAccess), findsNothing);
+          } else {
+            expect(find.text(host.openSettings), findsOneWidget);
+            final title = tester.getRect(find.text(host.photoAccessTitle));
+            final button = find
+                .ancestor(
+                  of: find.text(host.openSettings),
+                  matching: find.byType(Container),
+                )
+                .first;
+            expect(tester.getRect(button).top - title.bottom, 32);
+            expect(
+              tester.widget<Container>(button).padding,
+              const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+            );
+          }
           final content = find
               .ancestor(
                 of: find.text(host.photoAccessTitle),

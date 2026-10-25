@@ -7,12 +7,22 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  RegExp element(String key) =>
+      RegExp('^${RegExp.escape(key)}\$', multiLine: true);
   final mediaProjection = [
     'uses-permission#android.permission.FOREGROUND_SERVICE',
     'uses-permission#android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION',
     'service#io.swipelab.ux.screen.ScreenShareService',
     'service#io.swipelab.ux.AudioProjectionService',
-  ].map((element) => RegExp('^${RegExp.escape(element)}\$', multiLine: true));
+  ].map(element);
+  final photos = element(
+    'uses-permission#android.permission.READ_MEDIA_IMAGES',
+  );
+  final videos = element('uses-permission#android.permission.READ_MEDIA_VIDEO');
+  final eitherKind = [
+    'uses-permission#android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+    'uses-permission#android.permission.READ_EXTERNAL_STORAGE',
+  ].map(element);
 
   setUpAll(() async {
     final config = await Process.run('flutter', [
@@ -69,6 +79,50 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('an app that opts in to photos alone merges READ_MEDIA_IMAGES with '
+      'partial access and READ_EXTERNAL_STORAGE through Android 12, no '
+      'READ_MEDIA_VIDEO, beside its media projection', () async {
+    final [report] = await merge(
+      ['release'],
+      ['-Pux.enable_gallery_photos=true'],
+    );
+    expect(report, contains(photos));
+    expect(report, isNot(contains(videos)));
+    for (final element in [...eitherKind, ...mediaProjection]) {
+      expect(report, contains(element));
+    }
+    expect(
+      File(
+        'example/build/app/intermediates/merged_manifests/release/'
+        'processReleaseManifest/AndroidManifest.xml',
+      ).readAsStringSync(),
+      contains(
+        RegExp(
+          r'android:name="android\.permission\.READ_EXTERNAL_STORAGE"\s+'
+          r'android:maxSdkVersion="32"',
+        ),
+      ),
+    );
+  });
+
+  test('an app that opts in to photos and videos merges READ_MEDIA_IMAGES '
+      'and READ_MEDIA_VIDEO', () async {
+    final [report] = await merge(
+      ['release'],
+      ['-Pux.enable_gallery_photos=true', '-Pux.enable_gallery_videos=true'],
+    );
+    expect(report, contains(photos));
+    expect(report, contains(videos));
+  });
+
+  test('an app that opts in to no media kind merges no gallery '
+      'permission', () async {
+    final [report] = await merge(['release']);
+    for (final element in [photos, videos, ...eitherKind]) {
+      expect(report, isNot(contains(element)));
+    }
   });
 
   const device = String.fromEnvironment('ANDROID_DEVICE');

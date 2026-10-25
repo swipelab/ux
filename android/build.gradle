@@ -82,11 +82,31 @@ def ffmpegEnabled = uxFlag('enable_ffmpeg')
 //     ux:
 //       enable_media_projection: true
 //
-// (or -Pux.enable_media_projection=true) merges
-// src/mediaProjection/AndroidManifest.xml. Without it,
-// XScreenSourcesBackend.available() is false and XAudioCapture.sources()
-// lists no playback.
+// (or -Pux.enable_media_projection=true) declares the services and their
+// permissions. Without it, XScreenSourcesBackend.available() is false and
+// XAudioCapture.sources() lists no playback.
 def mediaProjectionEnabled = uxFlag('enable_media_projection')
+
+// Reading the photo library — OPT-IN per media kind, disabled by default.
+//
+// Google Play asks every app that declares READ_MEDIA_IMAGES or
+// READ_MEDIA_VIDEO for a photo and video permissions declaration, so an app
+// declares only the kinds its pubspec.yaml opts in to:
+//
+//     ux:
+//       enable_gallery_photos: true
+//       enable_gallery_videos: true
+//
+// (or -Pux.enable_gallery_photos=true, -Pux.enable_gallery_videos=true).
+// Either kind also declares READ_MEDIA_VISUAL_USER_SELECTED, and
+// READ_EXTERNAL_STORAGE through Android 12. GalleryPlugin reads the kinds back
+// from the merged manifest; with neither, XGallery.permission() answers
+// unavailable.
+def galleryPhotosEnabled = uxFlag('enable_gallery_photos')
+def galleryVideosEnabled = uxFlag('enable_gallery_videos')
+def galleryKinds = []
+if (galleryPhotosEnabled) galleryKinds += 'photos'
+if (galleryVideosEnabled) galleryKinds += 'videos'
 
 android {
     namespace 'io.swipelab.ux'
@@ -154,11 +174,50 @@ android {
     }
 }
 
-// Every build type takes the overlay, including those Flutter copies in from
-// the app (profile, an app's own) after this file runs.
+// The opt-ins' manifest elements. A build type merges a single manifest of its
+// own over src/main, so they share one generated overlay, which every build
+// type takes, including those Flutter copies in from the app (profile, an
+// app's own) after this file runs.
+def overlayElements = []
+def overlayServices = []
 if (mediaProjectionEnabled) {
+    // A media projection is granted only while a mediaProjection foreground
+    // service runs.
+    overlayElements += [
+        '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+        '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />',
+    ]
+    overlayServices += [
+        'io.swipelab.ux.screen.ScreenShareService',
+        'io.swipelab.ux.AudioProjectionService',
+    ]
+}
+if (galleryPhotosEnabled) {
+    overlayElements += '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />'
+}
+if (galleryVideosEnabled) {
+    overlayElements += '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />'
+}
+if (galleryKinds) {
+    overlayElements += [
+        '<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />',
+        '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+    ]
+}
+if (overlayElements) {
+    def overlay = file("$buildDir/generated/ux/AndroidManifest.xml")
+    overlay.parentFile.mkdirs()
+    overlay.text = """\
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
+${overlayElements.collect { "  $it" }.join('\n')}
+  <application>
+${overlayServices.collect { "    <service android:name=\"$it\" android:exported=\"false\" android:foregroundServiceType=\"mediaProjection\" tools:targetApi=\"q\" />" }.join('\n')}
+  </application>
+</manifest>
+"""
     android.buildTypes.all { buildType ->
-        android.sourceSets.maybeCreate(buildType.name).manifest.srcFile 'src/mediaProjection/AndroidManifest.xml'
+        android.sourceSets.maybeCreate(buildType.name).manifest.srcFile overlay
     }
 }
 
@@ -207,6 +266,12 @@ afterEvaluate {
     } else {
         logger.lifecycle("ux: media projection (screen sharing, playback capture) disabled (default). " +
             "Add 'ux:\\n  enable_media_projection: true' to the app pubspec.yaml to declare it.")
+    }
+    if (galleryKinds) {
+        logger.lifecycle("ux: gallery reads ${galleryKinds.join(' and ')} (ux: enable_gallery_photos, enable_gallery_videos).")
+    } else {
+        logger.lifecycle("ux: gallery reads no media kind (default). " +
+            "Add 'ux:\\n  enable_gallery_photos: true' or 'enable_gallery_videos: true' to the app pubspec.yaml to declare it.")
     }
 }
 
