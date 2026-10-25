@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -367,8 +368,13 @@ class AudioCapturePlugin :
         return manager.getDevices(AudioManager.GET_DEVICES_INPUTS).toList()
     }
 
-    private fun playbackReady(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    /// Android 10 and newer, in an app that declares [AudioProjectionService].
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.Q)
+    private fun playbackReady(): Boolean {
+        val ctx = context ?: return false
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            declaresService(ctx, AudioProjectionService::class.java)
+    }
 
     /// Asks for the projection this capture taps: the consent, then the
     /// foreground hold the platform grants it inside.
@@ -427,7 +433,7 @@ class AudioCapturePlugin :
         projection?.stop()
         projection = null
         val ctx = context ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (playbackReady()) {
             AudioProjectionService.stop(ctx)
         }
     }

@@ -180,8 +180,9 @@ abstract interface class XAudioCapture {
 
   /// What this host can tap right now: the hardware inputs the OS names,
   /// plus device playback where the platform taps it — macOS, and Android 10
-  /// and newer. iOS lists microphones alone. Empty where [supported] is
-  /// false.
+  /// and newer in an app whose pubspec sets
+  /// `ux: enable_media_projection: true`. iOS lists microphones alone. Empty
+  /// where [supported] is false.
   Future<List<XAudioSource>> sources();
 
   /// Opens [sourceId], or the system's default microphone when it is null,

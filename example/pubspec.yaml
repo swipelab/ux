@@ -5,6 +5,9 @@ publish_to: 'none'
 environment:
   sdk: ">=3.13.0"
 
+ux:
+  enable_media_projection: true
+
 dependencies:
   flutter:
     sdk: flutter

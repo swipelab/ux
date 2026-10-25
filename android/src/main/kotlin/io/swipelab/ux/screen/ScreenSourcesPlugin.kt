@@ -2,16 +2,19 @@ package io.swipelab.ux.screen
 
 import android.content.Context
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.swipelab.ux.NativePlugin
+import io.swipelab.ux.declaresService
 
 /// `ux/screen_sources` on Android, where a capture is consent-driven: the
 /// system surface both asks and chooses, so nothing is enumerated and the
-/// channel serves the OS floor plus the [ScreenShareService] bracket. The
-/// iOS counterpart is `ScreenSourcesPlugin+iOS.swift`, which brackets
-/// ReplayKit's in-app recorder.
+/// channel answers whether a share can run — the OS floor and the app's
+/// opt-in — and serves the [ScreenShareService] bracket. The iOS counterpart
+/// is `ScreenSourcesPlugin+iOS.swift`, which brackets ReplayKit's in-app
+/// recorder.
 class ScreenSourcesPlugin : NativePlugin {
     private var channel: MethodChannel? = null
 
@@ -23,7 +26,7 @@ class ScreenSourcesPlugin : NativePlugin {
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (shares(binding.applicationContext)) {
             ScreenShareService.stop(binding.applicationContext)
         }
         channel?.setMethodCallHandler(null)
@@ -32,10 +35,10 @@ class ScreenSourcesPlugin : NativePlugin {
 
     private fun handle(context: Context, call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "available" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            "available" -> result.success(shares(context))
             "startShare" -> startShare(context, call, result)
             "stopShare" -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                if (shares(context)) {
                     ScreenShareService.stop(context)
                 }
                 result.success(null)
@@ -44,9 +47,19 @@ class ScreenSourcesPlugin : NativePlugin {
         }
     }
 
+    /// Android 10 and newer, in an app that declares [ScreenShareService].
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.Q)
+    private fun shares(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            declaresService(context, ScreenShareService::class.java)
+
     private fun startShare(context: Context, call: MethodCall, result: MethodChannel.Result) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return result.error("unsupported", "Android 10 or newer", null)
+        if (!shares(context)) {
+            return result.error(
+                "unsupported",
+                "Android 10 or newer, under ux: enable_media_projection: true",
+                null,
+            )
         }
         ScreenShareService.start(
             context,
