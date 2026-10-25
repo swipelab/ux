@@ -6,3 +6,5 @@ tags:
       "!mac-os":
         skip: the goldens are rendered on macOS
   performance:
+  # Drives the example app's Gradle build; needs the Android SDK.
+  android:

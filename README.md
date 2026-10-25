@@ -29,6 +29,26 @@ library of its own:
 | `secure_store.dart` | `XSecureStore` |
 | `sensor.dart`, `shortcuts.dart`, `url.dart`, `window.dart` | the rest |
 
+## Android media projection
+
+Screen sharing (`XScreenSources`) and playback capture (the `playback` source
+of `XAudioCapture`) run inside a `mediaProjection` foreground service, and
+Google Play asks every app that declares one for a media projection
+declaration. So on Android both are opt-in, in the app's `pubspec.yaml`:
+
+```yaml
+ux:
+  enable_media_projection: true
+```
+
+With it, the app's manifest merges `ux`'s `ScreenShareService` and
+`AudioProjectionService` with the `FOREGROUND_SERVICE` and
+`FOREGROUND_SERVICE_MEDIA_PROJECTION` permissions. Without it, the app declares
+none of them: `XScreenSourcesBackend.available()` is false, `startShare` throws
+`unsupported`, and `XAudioCapture.sources()` lists microphones alone. On the
+Gradle command line, `-Pux.enable_media_projection=true` or `false` overrides
+the pubspec.
+
 ## XKeyboard
 
 Frame-accurate keyboard height tracking for iOS and Android, with interactive dismiss.
@@ -178,10 +198,9 @@ await sources.stopShare();
 ```
 
 Consent and capture are the consumer's own capture stack; `ux` supplies the
-service between them. It is declared, with `FOREGROUND_SERVICE` and
-`FOREGROUND_SERVICE_MEDIA_PROJECTION`, in `ux`'s own manifest, which merges
-into the host app — nothing to add there. A start the platform refuses for want
-of consent throws `permission_denied`, any other refusal
+service between them, which the host app declares by opting in to
+[Android media projection](#android-media-projection). A start the platform
+refuses for want of consent throws `permission_denied`, any other refusal
 `service_start_failed` — as does a start a later `startShare` or a `stopShare`
 settles before the hold is up. The hold also drops when the Flutter engine
 detaches. The ongoing notification takes the host's

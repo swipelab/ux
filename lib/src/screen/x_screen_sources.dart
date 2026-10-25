@@ -122,7 +122,8 @@ abstract interface class XScreenSourcesBackend {
   /// the OS version, plus whatever else the platform makes a capture depend
   /// on: on iOS this is ReplayKit's own answer, false while the app is not in
   /// front, a mirrored display is attached, or another recorder holds the
-  /// screen.
+  /// screen, and on Android it is false unless the app's pubspec sets
+  /// `ux: enable_media_projection: true`.
   Future<bool> available();
 
   /// Whether screen recording is granted. Never prompts.

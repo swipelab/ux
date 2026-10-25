@@ -24,6 +24,36 @@ rootProject.allprojects {
 apply plugin: 'com.android.library'
 apply plugin: 'kotlin-android'
 
+// A boolean under the consuming app's pubspec.yaml `ux:` block, which
+// -Pux.<key>=true|false on the Gradle command line overrides.
+def uxFlag = { String key ->
+    def prop = project.findProperty("ux.$key")
+    if (prop != null) return prop.toString().trim().equalsIgnoreCase('true')
+
+    // rootProject is the consuming app's android/ project; its pubspec.yaml
+    // sits one directory up. Match a top-level `ux:` block (not the indented
+    // `ux:` dependency entry) and its nested `<key>:` value.
+    def pubspec = new File(rootProject.projectDir.parentFile, 'pubspec.yaml')
+    if (!pubspec.exists()) return false
+    boolean inUxBlock = false
+    boolean enabled = false
+    pubspec.eachLine { raw ->
+        def hash = raw.indexOf('#')
+        def line = hash >= 0 ? raw.substring(0, hash) : raw
+        if (line.trim().isEmpty()) return
+        if (!Character.isWhitespace(line.charAt(0))) {
+            // A new top-level key: we're in the config block only if it's `ux:`.
+            inUxBlock = line.trim().startsWith('ux:')
+        } else if (inUxBlock) {
+            def t = line.trim()
+            if (t.startsWith("$key:")) {
+                enabled = t.substring(key.length() + 1).trim().equalsIgnoreCase('true')
+            }
+        }
+    }
+    return enabled
+}
+
 // FFmpeg software H.264 decoder — OPT-IN, disabled by default.
 //
 // The decoder (a fallback for devices whose hardware decoder fails) carries
@@ -41,34 +71,22 @@ apply plugin: 'kotlin-android'
 // This pubspec flag is the only switch: ux's build_runner builder also reads
 // `ux: enable_ffmpeg` and generates a `kUxEnableFfmpeg` constant the app uses
 // to register the LGPL license notice — no --dart-define needed.
-def ffmpegEnabled = {
-    // CI / command-line override takes precedence over the pubspec flag.
-    def prop = project.findProperty('ux.enable_ffmpeg')
-    if (prop != null) return prop.toString().trim().equalsIgnoreCase('true')
+def ffmpegEnabled = uxFlag('enable_ffmpeg')
 
-    // rootProject is the consuming app's android/ project; its pubspec.yaml
-    // sits one directory up. Match a top-level `ux:` block (not the indented
-    // `ux:` dependency entry) and its nested `enable_ffmpeg:` value.
-    def pubspec = new File(rootProject.projectDir.parentFile, 'pubspec.yaml')
-    if (!pubspec.exists()) return false
-    boolean inUxBlock = false
-    boolean enabled = false
-    pubspec.eachLine { raw ->
-        def hash = raw.indexOf('#')
-        def line = hash >= 0 ? raw.substring(0, hash) : raw
-        if (line.trim().isEmpty()) return
-        if (!Character.isWhitespace(line.charAt(0))) {
-            // A new top-level key: we're in the config block only if it's `ux:`.
-            inUxBlock = line.trim().startsWith('ux:')
-        } else if (inUxBlock) {
-            def t = line.trim()
-            if (t.startsWith('enable_ffmpeg:')) {
-                enabled = t.substring('enable_ffmpeg:'.length()).trim().equalsIgnoreCase('true')
-            }
-        }
-    }
-    return enabled
-}()
+// Screen sharing and playback audio capture — OPT-IN, disabled by default.
+//
+// Both run inside a mediaProjection foreground service, and Google Play asks
+// every app that declares one for a media projection declaration. Only an app
+// whose pubspec.yaml sets
+//
+//     ux:
+//       enable_media_projection: true
+//
+// (or -Pux.enable_media_projection=true) merges
+// src/mediaProjection/AndroidManifest.xml. Without it,
+// XScreenSourcesBackend.available() is false and XAudioCapture.sources()
+// lists no playback.
+def mediaProjectionEnabled = uxFlag('enable_media_projection')
 
 android {
     namespace 'io.swipelab.ux'
@@ -136,6 +154,14 @@ android {
     }
 }
 
+// Every build type takes the overlay, including those Flutter copies in from
+// the app (profile, an app's own) after this file runs.
+if (mediaProjectionEnabled) {
+    android.buildTypes.all { buildType ->
+        android.sourceSets.maybeCreate(buildType.name).manifest.srcFile 'src/mediaProjection/AndroidManifest.xml'
+    }
+}
+
 // FFmpeg video decoder build (opt-in — see the `ffmpegEnabled` flag near the
 // top of this file and android/ffmpeg/README.md). When enabled, the first
 // build for a checkout clones Media3 + FFmpeg into build/ffmpeg-work/ and
@@ -175,6 +201,12 @@ afterEvaluate {
     } else {
         logger.lifecycle("ux: FFmpeg software H.264 decoder disabled (default). " +
             "Add 'ux:\\n  enable_ffmpeg: true' to the app pubspec.yaml to bundle it.")
+    }
+    if (mediaProjectionEnabled) {
+        logger.lifecycle("ux: media projection (screen sharing, playback capture) ENABLED (ux: enable_media_projection: true).")
+    } else {
+        logger.lifecycle("ux: media projection (screen sharing, playback capture) disabled (default). " +
+            "Add 'ux:\\n  enable_media_projection: true' to the app pubspec.yaml to declare it.")
     }
 }
 
