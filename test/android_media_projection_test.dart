@@ -70,4 +70,26 @@ void main() {
       ),
     );
   });
+
+  const device = String.fromEnvironment('ANDROID_DEVICE');
+  for (final optedIn in [true, false]) {
+    test(
+      'on a device, the capture APIs answer as an app '
+      '${optedIn ? 'that opts in' : 'without the opt-in'}',
+      () async {
+        final drive = await Process.run('flutter', [
+          'drive',
+          '--driver=test_driver/integration_test.dart',
+          '--target=integration_test/media_projection_test.dart',
+          '--device-id=$device',
+          '--android-project-arg=ux.enable_media_projection=$optedIn',
+          '--dart-define=ux.enable_media_projection=$optedIn',
+        ], workingDirectory: 'example');
+        expect(drive.exitCode, 0, reason: '${drive.stdout}${drive.stderr}');
+      },
+      skip: device.isEmpty
+          ? 'Set --dart-define=ANDROID_DEVICE to an Android 10+ device id to run'
+          : false,
+    );
+  }
 }
