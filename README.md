@@ -65,12 +65,14 @@ ux:
 Photos merge `READ_MEDIA_IMAGES` and videos `READ_MEDIA_VIDEO` into the app's
 manifest. Either one also merges `READ_MEDIA_VISUAL_USER_SELECTED`, for partial
 access, and `READ_EXTERNAL_STORAGE` with `maxSdkVersion` 32, for Android 12 and
-older. The gallery asks for and lists only the kinds the app declares: an app
-that opts in to photos alone is `granted` on `READ_MEDIA_IMAGES` and lists no
-videos. An app that opts in to neither declares none of them, and
-`XGallery.permission()` answers `unavailable`. On the Gradle command line,
-`-Pux.enable_gallery_photos` and `-Pux.enable_gallery_videos` set to `true` or
-`false` override the pubspec.
+older. The gallery asks for and lists only the kinds whose `READ_MEDIA_IMAGES`
+or `READ_MEDIA_VIDEO` the app's merged manifest declares: an app that opts in
+to photos alone is `granted` on `READ_MEDIA_IMAGES` and lists no videos. When
+the merged manifest declares neither, `XGallery.permission()` answers
+`unavailable`. The app's own `<uses-permission>` lines merge too, so an app
+that opts in lists none of these four permissions itself. On the Gradle
+command line, `-Pux.enable_gallery_photos` and `-Pux.enable_gallery_videos` set
+to `true` or `false` override the pubspec.
 
 ## XKeyboard
 

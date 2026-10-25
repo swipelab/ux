@@ -18,12 +18,15 @@
   declares `READ_MEDIA_VISUAL_USER_SELECTED` and `READ_EXTERNAL_STORAGE` with
   `maxSdkVersion` 32; `-Pux.enable_gallery_photos=true` and
   `-Pux.enable_gallery_videos=true` do the same from Gradle. `XGallery` asks
-  for and lists only the declared kinds, so an app that reads photos alone is
-  `granted` on `READ_MEDIA_IMAGES`. An app that declares neither gets the new
-  `XGalleryPermission.unavailable` from `permission()` and
-  `requestPermission()`, no albums or assets, and a `MediaPickerPage`
-  placeholder without an action. Breaking: an app that reads the gallery on
-  Android opts in to the kinds it reads, and a `switch` over
+  for and lists only the kinds the app's merged manifest declares, so an app
+  that reads photos alone is `granted` on `READ_MEDIA_IMAGES`. An app's own
+  `<uses-permission>` lines merge beside ux's, so an app that opts in removes
+  its own `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`,
+  `READ_MEDIA_VISUAL_USER_SELECTED` and `READ_EXTERNAL_STORAGE`. Breaking: an
+  app whose merged manifest declares neither `READ_MEDIA_IMAGES` nor
+  `READ_MEDIA_VIDEO` gets the new `XGalleryPermission.unavailable` from
+  `permission()` and `requestPermission()`, no albums or assets, and a
+  `MediaPickerPage` placeholder without an action, and a `switch` over
   `XGalleryPermission` handles `unavailable`.
 
 ### 0.18.0

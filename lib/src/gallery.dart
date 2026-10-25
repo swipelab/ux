@@ -27,8 +27,8 @@ enum XGalleryPermission {
   /// Parental controls or MDM withhold access.
   restricted,
 
-  /// The app reads no media kind: on Android, its pubspec sets neither
-  /// `ux: enable_gallery_photos` nor `ux: enable_gallery_videos`.
+  /// The app reads no media kind: on Android, its merged manifest declares
+  /// neither `READ_MEDIA_IMAGES` nor `READ_MEDIA_VIDEO`.
   unavailable,
 
   /// The user granted access to a subset of the library.
@@ -190,9 +190,10 @@ abstract class XGalleryBackend {
 /// platform; this class is a thin Dart-side wrapper that dispatches
 /// into [backend].
 ///
-/// On Android it asks for and lists only the media kinds the app's pubspec
-/// opts in to: photos under `ux: enable_gallery_photos: true`, videos under
-/// `ux: enable_gallery_videos: true`.
+/// On Android it asks for and lists only the media kinds the app's merged
+/// manifest declares: photos with `READ_MEDIA_IMAGES`, which
+/// `ux: enable_gallery_photos: true` merges, and videos with
+/// `READ_MEDIA_VIDEO`, which `ux: enable_gallery_videos: true` merges.
 class XGallery {
   XGallery._();
 
