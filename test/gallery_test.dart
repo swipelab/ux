@@ -28,6 +28,13 @@ void main() {
       expect(await XGallery.permission(), XGalleryPermission.granted);
     });
 
+    test('permission() parses the unavailable state', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (_) async => 'unavailable');
+
+      expect(await XGallery.permission(), XGalleryPermission.unavailable);
+    });
+
     test('permission() falls back to denied on unknown values', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (_) async => 'mystery');

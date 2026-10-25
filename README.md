@@ -49,6 +49,31 @@ none of them: `XScreenSourcesBackend.available()` is false, `startShare` throws
 Gradle command line, `-Pux.enable_media_projection=true` or `false` overrides
 the pubspec.
 
+## Android photo library
+
+`XGallery` and `MediaPickerPage` read the photo library, and Google Play asks
+every app that declares `READ_MEDIA_IMAGES` or `READ_MEDIA_VIDEO` for a photo
+and video permissions declaration. So on Android each media kind is opt-in, in
+the app's `pubspec.yaml`:
+
+```yaml
+ux:
+  enable_gallery_photos: true
+  enable_gallery_videos: true
+```
+
+Photos merge `READ_MEDIA_IMAGES` and videos `READ_MEDIA_VIDEO` into the app's
+manifest. Either one also merges `READ_MEDIA_VISUAL_USER_SELECTED`, for partial
+access, and `READ_EXTERNAL_STORAGE` with `maxSdkVersion` 32, for Android 12 and
+older. The gallery asks for and lists only the kinds whose `READ_MEDIA_IMAGES`
+or `READ_MEDIA_VIDEO` the app's merged manifest declares: an app that opts in
+to photos alone is `granted` on `READ_MEDIA_IMAGES` and lists no videos. When
+the merged manifest declares neither, `XGallery.permission()` answers
+`unavailable`. The app's own `<uses-permission>` lines merge too, so an app
+that opts in lists none of these four permissions itself. On the Gradle
+command line, `-Pux.enable_gallery_photos` and `-Pux.enable_gallery_videos` set
+to `true` or `false` override the pubspec.
+
 ## XKeyboard
 
 Frame-accurate keyboard height tracking for iOS and Android, with interactive dismiss.

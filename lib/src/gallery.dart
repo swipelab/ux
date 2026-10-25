@@ -11,6 +11,8 @@ import 'package:flutter/services.dart';
 /// - [denied] — user said no. [XGallery.openSettings] is the only
 ///   way back.
 /// - [restricted] — parental controls / MDM. Same UI as [denied].
+/// - [unavailable] — the app reads no media kind, so there is nothing to
+///   ask for.
 /// - [limited] — iOS 14+. User picked a subset; the grid still
 ///   populates from that subset. Call
 ///   [XGallery.presentLimitedLibraryPicker] to let them adjust.
@@ -24,6 +26,10 @@ enum XGalleryPermission {
 
   /// Parental controls or MDM withhold access.
   restricted,
+
+  /// The app reads no media kind: on Android, its merged manifest declares
+  /// neither `READ_MEDIA_IMAGES` nor `READ_MEDIA_VIDEO`.
+  unavailable,
 
   /// The user granted access to a subset of the library.
   limited,
@@ -183,6 +189,11 @@ abstract class XGalleryBackend {
 /// Static facade for the system photo library. All state lives in the
 /// platform; this class is a thin Dart-side wrapper that dispatches
 /// into [backend].
+///
+/// On Android it asks for and lists only the media kinds the app's merged
+/// manifest declares: photos with `READ_MEDIA_IMAGES`, which
+/// `ux: enable_gallery_photos: true` merges, and videos with
+/// `READ_MEDIA_VIDEO`, which `ux: enable_gallery_videos: true` merges.
 class XGallery {
   XGallery._();
 
@@ -288,6 +299,7 @@ class MethodChannelGalleryBackend implements XGalleryBackend {
     'notDetermined' => XGalleryPermission.notDetermined,
     'denied' => XGalleryPermission.denied,
     'restricted' => XGalleryPermission.restricted,
+    'unavailable' => XGalleryPermission.unavailable,
     'limited' => XGalleryPermission.limited,
     'granted' => XGalleryPermission.granted,
     _ => XGalleryPermission.denied,

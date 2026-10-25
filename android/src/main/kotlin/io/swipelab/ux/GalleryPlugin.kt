@@ -68,8 +68,15 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
     }
     private var mediaObserverRegistered = false
 
+    /// Each media kind ("image", "video") the app's merged manifest reads,
+    /// with the API 33+ permission that grants it. ux merges
+    /// `READ_MEDIA_IMAGES` under the app's `ux: enable_gallery_photos: true`
+    /// and `READ_MEDIA_VIDEO` under `ux: enable_gallery_videos: true`.
+    private var readable: Map<String, String> = emptyMap()
+
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
+        readable = declaredKinds(binding.applicationContext)
         methodChannel = MethodChannel(binding.binaryMessenger, "ux/gallery").also {
             it.setMethodCallHandler(this)
         }
@@ -153,17 +160,25 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
 
     // ─── Permission ─────────────────────────────────────────────────────
 
+    private fun declaredKinds(ctx: Context): Map<String, String> {
+        @Suppress("DEPRECATION")
+        val requested = ctx.packageManager
+            .getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS)
+            .requestedPermissions.orEmpty()
+        return mapOf(
+            "image" to Manifest.permission.READ_MEDIA_IMAGES,
+            "video" to Manifest.permission.READ_MEDIA_VIDEO,
+        ).filterValues { it in requested }
+    }
+
     /// Permissions we need at runtime. API 33+ uses the per-media-type
-    /// split (`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`) — and on API 34+
+    /// split, one for each [readable] kind — and on API 34+
     /// `READ_MEDIA_VISUAL_USER_SELECTED` is the "limited" analogue of
     /// iOS's limited photo access. On older devices everything routes
     /// through the legacy `READ_EXTERNAL_STORAGE`.
     private fun requiredPermissions(): Array<String> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-            )
+            readable.values.toTypedArray()
         } else {
             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
@@ -179,25 +194,15 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
     }
 
     private fun currentPermissionString(): String {
+        if (readable.isEmpty()) return "unavailable"
+        if (requiredPermissions().all(::isGranted)) return "granted"
         // API 34+: USER_SELECTED grants partial access (telegram's
         // "limited" equivalent). We surface it as "limited" so the
         // picker can prompt the user with the system "manage" sheet.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val userSelected = isGranted(
-                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
-            )
-            val full = isGranted(Manifest.permission.READ_MEDIA_IMAGES) &&
-                isGranted(Manifest.permission.READ_MEDIA_VIDEO)
-            if (full) return "granted"
-            if (userSelected) return "limited"
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val full = isGranted(Manifest.permission.READ_MEDIA_IMAGES) &&
-                isGranted(Manifest.permission.READ_MEDIA_VIDEO)
-            if (full) return "granted"
-        } else {
-            if (isGranted(Manifest.permission.READ_EXTERNAL_STORAGE)) {
-                return "granted"
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            isGranted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        ) {
+            return "limited"
         }
         // We can't tell apart "user denied permanently" from "never asked"
         // without using ActivityCompat.shouldShowRequestPermissionRationale,
@@ -221,9 +226,10 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
         }
         // If already granted, short-circuit — Android will pop the dialog
         // anyway if we call requestPermissions on a granted perm, which
-        // is a worse UX than a no-op.
+        // is a worse UX than a no-op. With no kind declared there is
+        // nothing to ask for.
         val cur = currentPermissionString()
-        if (cur == "granted" || cur == "limited") {
+        if (cur != "notDetermined") {
             result.success(cur)
             return
         }
@@ -269,7 +275,7 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
     /// the `READ_MEDIA_VISUAL_USER_SELECTED` grant — only this explicit
     /// flow reliably grows the accessible subset.
     private fun handlePresentLimitedLibraryPicker(result: MethodChannel.Result) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || readable.isEmpty()) {
             result.success(null)
             return
         }
@@ -282,12 +288,11 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
             return
         }
         pendingPickerResult = result
-        // Don't set `type` — default surfaces both images and video in
-        // one sheet. Mixing "image/*"+"video/*" in the type string is
-        // invalid; EXTRA_MIME_TYPES would be the workaround if we ever
-        // need to filter by kind.
+        // Without `type` the sheet surfaces both images and video;
+        // "image/*" and "video/*" don't mix in it.
         val intent = Intent(MediaStore.ACTION_PICK_IMAGES).apply {
             putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 100)
+            readable.keys.singleOrNull()?.let { type = "$it/*" }
         }
         try {
             act.startActivityForResult(intent, REQUEST_CODE_PICKER)
@@ -357,18 +362,22 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
             result.error("no_context", "no application context", null)
             return
         }
-        val filter = (call.argument<String>("filter") ?: "any")
+        val kinds = listedKinds(call)
+        if (kinds.isEmpty()) {
+            result.success(emptyList<Any?>())
+            return
+        }
         val albums = mutableListOf<Map<String, Any?>>()
 
         // Recents — virtual album over the entire library.
-        val recentsCount = countAssets(ctx, filter, bucketId = null)
+        val recentsCount = countAssets(ctx, kinds, bucketId = null)
         if (recentsCount > 0) {
             albums.add(
                 mapOf(
                     "id" to "recents",
                     "name" to "Recents",
                     "count" to recentsCount,
-                    "cover_kind" to firstAssetKind(ctx, filter, bucketId = null),
+                    "cover_kind" to firstAssetKind(ctx, kinds, bucketId = null),
                 ),
             )
         }
@@ -380,7 +389,7 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
             MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME,
         )
         val seenBuckets = LinkedHashMap<Long, String?>()
-        val (selection, selectionArgs) = filterToSelection(filter)
+        val (selection, selectionArgs) = kindsToSelection(kinds)
         ctx.contentResolver.query(
             uri,
             projection,
@@ -405,14 +414,14 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
             // reachable via Recents, but an unlabeled row in the album
             // dropdown is dead-end UX.
             if (name.isNullOrBlank()) continue
-            val count = countAssets(ctx, filter, bucketId = id)
+            val count = countAssets(ctx, kinds, bucketId = id)
             if (count == 0) continue
             albums.add(
                 mapOf(
                     "id" to id.toString(),
                     "name" to name,
                     "count" to count,
-                    "cover_kind" to firstAssetKind(ctx, filter, bucketId = id),
+                    "cover_kind" to firstAssetKind(ctx, kinds, bucketId = id),
                 ),
             )
         }
@@ -420,8 +429,8 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
         result.success(albums)
     }
 
-    private fun countAssets(ctx: Context, filter: String, bucketId: Long?): Int {
-        val (selection, selectionArgs) = filterToSelection(filter, bucketId)
+    private fun countAssets(ctx: Context, kinds: Set<String>, bucketId: Long?): Int {
+        val (selection, selectionArgs) = kindsToSelection(kinds, bucketId)
         return ctx.contentResolver.query(
             MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
             arrayOf(MediaStore.Files.FileColumns._ID),
@@ -432,11 +441,11 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
     }
 
     private fun firstAssetKind(
-        ctx: Context, filter: String, bucketId: Long?,
+        ctx: Context, kinds: Set<String>, bucketId: Long?,
     ): String? {
         // API 30+ rejects `LIMIT` / `OFFSET` injected into the sort-order
         // string ("Invalid token LIMIT"). Just sort and take the first row.
-        val (selection, selectionArgs) = filterToSelection(filter, bucketId)
+        val (selection, selectionArgs) = kindsToSelection(kinds, bucketId)
         return ctx.contentResolver.query(
             MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
             arrayOf(MediaStore.Files.FileColumns.MEDIA_TYPE),
@@ -456,11 +465,11 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
             return
         }
         val albumId = call.argument<String>("albumId")
-        val filter = call.argument<String>("filter") ?: "any"
+        val kinds = listedKinds(call)
         val start = (call.argument<Number>("start") ?: 0).toInt()
         val end = (call.argument<Number>("end") ?: 0).toInt()
         val limit = (end - start).coerceAtLeast(0)
-        if (limit == 0) {
+        if (limit == 0 || kinds.isEmpty()) {
             result.success(emptyList<Any?>())
             return
         }
@@ -473,7 +482,7 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
         // `READ_MEDIA_VISUAL_USER_SELECTED` (Android 14+ limited mode)
         // it under-reports rows that the per-type URIs return in full.
         val merged = mutableListOf<Map<String, Any?>>()
-        if (filter == "image" || filter == "any") {
+        if ("image" in kinds) {
             merged.addAll(queryMediaTable(
                 ctx,
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -482,7 +491,7 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
                 limit = end,
             ))
         }
-        if (filter == "video" || filter == "any") {
+        if ("video" in kinds) {
             merged.addAll(queryMediaTable(
                 ctx,
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
@@ -495,7 +504,7 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
         // are an additional source: they have no MediaStore bucket so
         // they only contribute to Recents, never to per-bucket album views.
         if (bucketId == null) {
-            merged.addAll(queryPersistedPickerUris(ctx, filter, end))
+            merged.addAll(queryPersistedPickerUris(ctx, kinds, end))
         }
         merged.sortByDescending { (it["created_ms"] as? Long) ?: 0L }
         result.success(merged.drop(start).take(limit))
@@ -853,27 +862,20 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
 
     // ─── Helpers ────────────────────────────────────────────────────────
 
-    private fun filterToSelection(
-        filter: String, bucketId: Long? = null,
+    /// The kinds a listing reads: the call's `filter` ("any", "image" or
+    /// "video") among the [readable] ones.
+    private fun listedKinds(call: MethodCall): Set<String> {
+        val filter = call.argument<String>("filter") ?: "any"
+        return readable.keys.filter { filter == "any" || it == filter }.toSet()
+    }
+
+    private fun kindsToSelection(
+        kinds: Set<String>, bucketId: Long? = null,
     ): Pair<String, Array<String>> {
-        val parts = mutableListOf<String>()
-        val args = mutableListOf<String>()
-        when (filter) {
-            "image" -> {
-                parts += "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?"
-                args += MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString()
-            }
-            "video" -> {
-                parts += "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?"
-                args += MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
-            }
-            else -> {
-                parts += "(${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR " +
-                    "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?)"
-                args += MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString()
-                args += MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
-            }
-        }
+        val parts = mutableListOf(
+            "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (${kinds.joinToString { "?" }})",
+        )
+        val args = kinds.mapTo(mutableListOf()) { MEDIA_TYPES.getValue(it).toString() }
         if (bucketId != null) {
             parts += "${MediaStore.Files.FileColumns.BUCKET_ID} = ?"
             args += bucketId.toString()
@@ -960,7 +962,7 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
     /// set inline.
     private fun queryPersistedPickerUris(
         ctx: Context,
-        filter: String,
+        kinds: Set<String>,
         limit: Int,
     ): List<Map<String, Any?>> {
         val set = readPickerUris(ctx)
@@ -991,13 +993,7 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
                 dead.add(uriStr)
                 continue
             }
-            val kind = row["kind"] as String
-            val keep = when (filter) {
-                "image" -> kind == "image"
-                "video" -> kind == "video"
-                else -> true
-            }
-            if (keep) out.add(row)
+            if (row["kind"] in kinds) out.add(row)
         }
         if (dead.isNotEmpty()) {
             set.removeAll(dead.toSet())
@@ -1065,5 +1061,9 @@ class GalleryPlugin : NativePlugin, MethodChannel.MethodCallHandler,
         private const val PICKER_PREFS = "ux_gallery_picker"
         private const val PICKER_URIS_KEY = "picker_uris"
         private const val PICKER_URI_CAP = 400
+        private val MEDIA_TYPES = mapOf(
+            "image" to MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE,
+            "video" to MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO,
+        )
     }
 }

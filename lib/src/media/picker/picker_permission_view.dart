@@ -40,6 +40,7 @@ class PickerPermissionPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canPrompt = state == XGalleryPermission.notDetermined;
+    final canAct = state != XGalleryPermission.unavailable;
     return Center(
       child: SingleChildScrollView(
         padding: EdgeInsets.all(space.lg),
@@ -64,18 +65,20 @@ class PickerPermissionPlaceholder extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            SizedBox(height: space.lg * 2),
-            _PermissionPill(
-              onPress: canPrompt ? onAllow : onSettings,
-              label: canPrompt
-                  ? strings.allowPhotoAccess
-                  : strings.openSettings,
-              padding: EdgeInsets.symmetric(
-                horizontal: space.lg * 2,
-                vertical: space.md,
+            if (canAct) ...[
+              SizedBox(height: space.lg * 2),
+              _PermissionPill(
+                onPress: canPrompt ? onAllow : onSettings,
+                label: canPrompt
+                    ? strings.allowPhotoAccess
+                    : strings.openSettings,
+                padding: EdgeInsets.symmetric(
+                  horizontal: space.lg * 2,
+                  vertical: space.md,
+                ),
+                borderRadius: radius.md,
               ),
-              borderRadius: radius.md,
-            ),
+            ],
           ],
         ),
       ),
