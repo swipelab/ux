@@ -177,7 +177,9 @@ android {
 // The opt-ins' manifest elements. A build type merges a single manifest of its
 // own over src/main, so they share one generated overlay, which every build
 // type takes, including those Flutter copies in from the app (profile, an
-// app's own) after this file runs.
+// app's own) after this file runs. A task writes it, so it exists when the
+// merge runs after `clean` in the same build or from a reused configuration
+// cache.
 def overlayElements = []
 def overlayServices = []
 if (mediaProjectionEnabled) {
@@ -206,8 +208,7 @@ if (galleryKinds) {
 }
 if (overlayElements) {
     def overlay = file("$buildDir/generated/ux/AndroidManifest.xml")
-    overlay.parentFile.mkdirs()
-    overlay.text = """\
+    def overlayText = """\
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
   xmlns:tools="http://schemas.android.com/tools">
 ${overlayElements.collect { "  $it" }.join('\n')}
@@ -216,6 +217,12 @@ ${overlayServices.collect { "    <service android:name=\"$it\" android:exported=
   </application>
 </manifest>
 """
+    def generateManifestOverlay = tasks.register('generateUxManifestOverlay') {
+        inputs.property('text', overlayText)
+        outputs.file(overlay)
+        doLast { overlay.text = overlayText }
+    }
+    preBuild.dependsOn generateManifestOverlay
     android.buildTypes.all { buildType ->
         android.sourceSets.maybeCreate(buildType.name).manifest.srcFile overlay
     }

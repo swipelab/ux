@@ -33,13 +33,14 @@ void main() {
     expect(config.exitCode, 0, reason: '${config.stdout}${config.stderr}');
   });
 
-  /// Merges the example app's manifest for each of [buildTypes], answering
-  /// the merger report of each.
+  /// Merges the example app's manifest for each of [buildTypes] in a build
+  /// that cleans first, answering the merger report of each.
   Future<List<String>> merge(
     List<String> buildTypes, [
     List<String> properties = const [],
   ]) async {
     final gradle = await Process.run('./gradlew', [
+      'clean',
       for (final type in buildTypes)
         ':app:process${type[0].toUpperCase()}${type.substring(1)}Manifest',
       ...properties,
