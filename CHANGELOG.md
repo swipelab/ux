@@ -1,3 +1,16 @@
+### 0.19.0
+- **Android media projection is opt-in.** Screen sharing and playback capture
+  run inside a `mediaProjection` foreground service, and Google Play asks every
+  app that declares one for a media projection declaration. An app declares
+  `ScreenShareService`, `AudioProjectionService`, `FOREGROUND_SERVICE` and
+  `FOREGROUND_SERVICE_MEDIA_PROJECTION` only when its `pubspec.yaml` sets
+  `ux: enable_media_projection: true`, or Gradle runs with
+  `-Pux.enable_media_projection=true`. Without them,
+  `XScreenSourcesBackend.available()` is false on Android, `startShare` throws
+  `unsupported`, and `XAudioCapture.sources()` lists no playback. Breaking: an
+  app that shares its screen or captures playback on Android sets
+  `ux: enable_media_projection: true`.
+
 ### 0.18.0
 - **`XUrl.match` reads links with one Dart detector on every platform.** It
   reads web links and emails in Dart, the same on every platform, as Apple's
