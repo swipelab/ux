@@ -1,3 +1,11 @@
+### 0.19.1
+- **`XKeyboard` makes no private UIKit call on iOS.** `KeyboardPlugin` takes
+  the keyboard window from `UIWindow.didBecomeVisibleNotification` and reads
+  and moves the keyboard view in it. UIKit of iOS 27 stops an app with
+  `SIGTRAP` when the app calls the private
+  `+[UIRemoteKeyboardWindow remoteKeyboardWindowForScreen:create:]`, which
+  ux 0.19.0 called each time the keyboard frame changed.
+
 ### 0.19.0
 - **Android media projection is opt-in.** Screen sharing and playback capture
   run inside a `mediaProjection` foreground service, and Google Play asks every
