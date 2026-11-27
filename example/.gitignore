@@ -30,7 +30,6 @@
 .pub/
 /build/
 # Example app: machine-generated, not version-controlled.
-pubspec.lock
 **/ios/Flutter/flutter_export_environment.sh
 **/ios/Flutter/ephemeral/
 
