@@ -7,8 +7,14 @@ import CoreGraphics
 /// that recognizer begins only on downward-dominant velocity so
 /// swipe-typing does not track.
 public enum KeyboardDismissBand {
+    /// The window the IME draws in. A text effects window holds only a
+    /// placeholder of the IME's frame.
+    public static func isKeyboardWindowClass(_ name: String) -> Bool {
+        name.hasPrefix("UI") && name.hasSuffix("RemoteKeyboardWindow")
+    }
+
     public static func isWindowClass(_ name: String) -> Bool {
-        (name.hasPrefix("UI") && name.hasSuffix("RemoteKeyboardWindow"))
+        isKeyboardWindowClass(name)
             || (name.hasPrefix("UI") && name.hasSuffix("TextEffectsWindow"))
     }
 

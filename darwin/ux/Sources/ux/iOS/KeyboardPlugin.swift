@@ -92,6 +92,11 @@ public class KeyboardPlugin: NSObject, NativePlugin {
     private var keyboardPanRecognizer: UIPanGestureRecognizer?
     private weak var trackingPan: UIPanGestureRecognizer?
 
+    /// The window the IME draws in. It sits in a scene that
+    /// `connectedScenes` does not list, so it is the keyboard window that
+    /// UIKit last posted a `didBecomeVisibleNotification` for.
+    private weak var keyboardWindow: UIWindow?
+
     // Keyboard state
     fileprivate var keyboardView: UIView?
     fileprivate var keyboardFullHeight: CGFloat = 0
@@ -114,6 +119,12 @@ public class KeyboardPlugin: NSObject, NativePlugin {
     public func register(with registrar: FlutterPluginRegistrar) {
         KeyboardPlugin.shared = self
         wakeCallback = gWakeCallback
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowDidBecomeVisible),
+            name: UIWindow.didBecomeVisibleNotification,
+            object: nil
+        )
         KeyboardPlugin.warmup()
         startObserving()
     }
@@ -287,6 +298,13 @@ public class KeyboardPlugin: NSObject, NativePlugin {
 
     // MARK: - Keyboard View Discovery
 
+    @objc private func windowDidBecomeVisible(_ notification: Notification) {
+        guard let window = notification.object as? UIWindow,
+              KeyboardDismissBand.isKeyboardWindowClass(NSStringFromClass(type(of: window)))
+        else { return }
+        keyboardWindow = window
+    }
+
     private func discoverKeyboardView() {
         if let found = locateKeyboardHostView() {
             keyboardView = found
@@ -297,16 +315,8 @@ public class KeyboardPlugin: NSObject, NativePlugin {
     }
 
     private func locateKeyboardHostView() -> UIView? {
-        // Private API — same as Telegram (UIKitRuntimeUtils/UIViewController+Navigation.m)
-        if let windowClass = NSClassFromString("UIRemoteKeyboardWindow") as? NSObject.Type {
-            let sel = NSSelectorFromString("remoteKeyboardWindowForScreen:create:")
-            if windowClass.responds(to: sel) {
-                if let window = windowClass.perform(sel, with: UIScreen.main, with: false)?.takeUnretainedValue() as? UIWindow {
-                    if let found = findKeyboardHostView(in: window) {
-                        return found
-                    }
-                }
-            }
+        if let window = keyboardWindow, let found = findKeyboardHostView(in: window) {
+            return found
         }
 
         var fallback: UIView?

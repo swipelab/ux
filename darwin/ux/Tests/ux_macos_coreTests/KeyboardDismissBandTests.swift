@@ -16,6 +16,8 @@ final class KeyboardDismissBandTests: XCTestCase {
         XCTAssertTrue(KeyboardDismissBand.isWindowClass("UIRemoteKeyboardWindow"))
         XCTAssertTrue(KeyboardDismissBand.isWindowClass("UITextEffectsWindow"))
         XCTAssertFalse(KeyboardDismissBand.isWindowClass("UIWindow"))
+        XCTAssertTrue(KeyboardDismissBand.isKeyboardWindowClass("UIRemoteKeyboardWindow"))
+        XCTAssertFalse(KeyboardDismissBand.isKeyboardWindowClass("UITextEffectsWindow"))
     }
 
     func testBandIsTheComposerAndKeyboardSlot() {
